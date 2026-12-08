@@ -10,6 +10,7 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/NirBY/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor/issues",
   "requirements": [
+    "protobuf>=5.26.1",
     "pybase64",
     "python-miio",
     "pycryptodome",
