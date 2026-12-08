@@ -18,6 +18,7 @@ from ..utils.exceptions import FailedConnectionException
 _LOGGER = logging.getLogger(__name__)
 OFF_UPDATES = 3
 
+
 @dataclass
 class XiaomiVacuumPropertyMapping:
     """Dataclass containing mapping for map property"""
@@ -27,6 +28,7 @@ class XiaomiVacuumPropertyMapping:
 
     # current map property id in vacuum map service
     piid: int = 1
+
 
 _NON_STANDARD_MAP_PROP = [
     (
@@ -62,6 +64,7 @@ _NON_STANDARD_MAP_PROP = [
         XiaomiVacuumPropertyMapping(piid=2),
     ),
 ]
+
 
 class XiaomiCloudVacuum(BaseXiaomiCloudVacuumV2):
     def __init__(self, vacuum_config: VacuumConfig):
@@ -114,7 +117,7 @@ class XiaomiCloudVacuum(BaseXiaomiCloudVacuumV2):
     @property
     def map_data_parser(self) -> XiaomiMapDataParser:
         return self._xiaomi_map_data_parser
-    
+
     async def get_map_name(self: Self) -> str:
         response = self._miot_device.get_property_by(self._vacuum_map.siid,
                                                      self._vacuum_map.piid)[0].get("value")
@@ -145,7 +148,7 @@ class XiaomiCloudVacuum(BaseXiaomiCloudVacuumV2):
         except (json.JSONDecodeError, KeyError, UnicodeDecodeError):
             # Data may not be JSON-wrapped
             pass
-        
+
         raw_map = raw_map.hex()
         decoded_map = self.map_data_parser.unpack_map(
             raw_map,
@@ -153,7 +156,7 @@ class XiaomiCloudVacuum(BaseXiaomiCloudVacuumV2):
             device_id=str(self._device_id),
         )
         return self.map_data_parser.parse(decoded_map)
-    
+
     def additional_data(self: Self) -> dict[str, Any]:
         super_data = super().additional_data()
         enc_key = gen_md5_key(

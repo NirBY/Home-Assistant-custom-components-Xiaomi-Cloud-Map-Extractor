@@ -5,9 +5,16 @@ from unittest.mock import AsyncMock, patch
 from weakref import WeakSet
 
 from aiohttp import ClientSession
+import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.xiaomi_cloud_map_extractor import async_setup_entry
+from custom_components.xiaomi_cloud_map_extractor.connector.utils.exceptions import (
+    FailedConnectionException,
+)
+from custom_components.xiaomi_cloud_map_extractor.connector.xiaomi_cloud.connector import (
+    XiaomiCloudConnector,
+)
 from custom_components.xiaomi_cloud_map_extractor.types import (
     XiaomiCloudMapExtractorRuntimeData,
 )
@@ -26,6 +33,17 @@ async def test_runtime_tracks_closed_and_replaced_sessions():
         assert runtime.quota_guard_sessions == ()
         owned.add(replacement)
         assert runtime.quota_guard_sessions == (replacement,)
+
+
+@pytest.mark.parametrize(
+    "failure", [TimeoutError(), FailedConnectionException(TimeoutError())]
+)
+async def test_device_discovery_connection_failure_returns_no_devices(failure):
+    connector = object.__new__(XiaomiCloudConnector)
+    with patch.object(
+        connector, "execute_api_call_encrypted", new=AsyncMock(side_effect=failure)
+    ):
+        assert await connector._get_devices_from_home("cn", 123, 456) == []
 
 
 async def test_setup_factory_offers_future_sessions_from_the_same_entry(hass):
