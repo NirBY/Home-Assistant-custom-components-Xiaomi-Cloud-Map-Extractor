@@ -1,0 +1,19 @@
+name: Counter interface tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - run: pip install pytest-homeassistant-custom-component==0.13.375
+      - name: Install integration dependencies
+        run: |
+          python -c "import json; from pathlib import Path; print('\n'.join(json.loads(Path('custom_components/xiaomi_cloud_map_extractor/manifest.json').read_text())['requirements']))" > /tmp/integration-requirements.txt
+          pip install -r /tmp/integration-requirements.txt
+      - run: python -m compileall -q custom_components/xiaomi_cloud_map_extractor
+      - run: pytest tests -v

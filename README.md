@@ -1,3 +1,11 @@
+# Xiaomi Cloud Map Extractor — Quota Guard support fork
+
+Maintained in **NirBY/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor** from [PiotrMachowski/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor](https://github.com/PiotrMachowski/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor). Original authors and license are retained. This fork adds integration-owned request counters; it is not the upstream/default HACS distribution.
+
+Install/update this fork through **HACS → Custom repositories → Integration** using `https://github.com/NirBY/Home-Assistant-custom-components-Xiaomi-Cloud-Map-Extractor`. Keep this repository selected for future updates. Do not install both forks of the same integration domain at once. Existing config entries and credentials are reused; do not delete the integration from Devices & services.
+
+The underlying Xiaomi v3 code is an alpha release. Enable beta releases in HACS for this repository.
+
 [![HACS Default][hacs_shield]][hacs]
 [![GitHub Latest Release][releases_shield]][latest_release]
 [![GitHub All Releases][downloads_total_shield]][releases]
