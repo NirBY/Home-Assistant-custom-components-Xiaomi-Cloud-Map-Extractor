@@ -61,6 +61,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: XiaomiCloudMapExtractorC
     xcme_connector = XiaomiCloudMapExtractorConnector(session_creator, xcme_configuration, connector_config)
     xcme_update_coordinator = XiaomiCloudMapExtractorDataUpdateCoordinator(hass, xcme_connector)
     await xcme_update_coordinator.async_config_entry_first_refresh()
+    # Commit a recovered address only after downloading and parsing a map.
+    if xcme_update_coordinator.data.map_image is not None and (
+        xcme_configuration.host != entry.data[CONF_HOST]
+        or xcme_configuration.server != entry.data[CONF_SERVER]
+    ):
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_HOST: xcme_configuration.host,
+                         CONF_SERVER: xcme_configuration.server},
+        )
     entry.runtime_data = XiaomiCloudMapExtractorRuntimeData(xcme_update_coordinator, owned_sessions)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 

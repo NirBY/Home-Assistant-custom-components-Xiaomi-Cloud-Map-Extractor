@@ -49,7 +49,9 @@ async def test_device_discovery_connection_failure_returns_no_devices(failure):
 async def test_setup_factory_offers_future_sessions_from_the_same_entry(hass):
     entry = MockConfigEntry(domain="xiaomi_cloud_map_extractor", data={})
     entry.add_to_hass(hass)
-    coordinator = SimpleNamespace(async_config_entry_first_refresh=AsyncMock())
+    coordinator = SimpleNamespace(
+        async_config_entry_first_refresh=AsyncMock(), data=SimpleNamespace(map_image=None)
+    )
     with (
         patch(
             "custom_components.xiaomi_cloud_map_extractor.to_configuration",

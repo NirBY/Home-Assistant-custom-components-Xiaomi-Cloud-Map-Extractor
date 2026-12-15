@@ -1,10 +1,12 @@
 import hashlib
 import logging
+from ipaddress import ip_address
 from collections.abc import Callable
 from datetime import datetime
 from typing import Self, Type
 
 from aiohttp import ClientSession
+from homeassistant.helpers.device_registry import format_mac
 
 from .model import (
     XiaomiCloudMapExtractorData,
@@ -130,9 +132,27 @@ class XiaomiCloudMapExtractorConnector:
 
     async def _initialize(self: Self) -> None:
         _LOGGER.debug("Retrieving device info, server: %s", self._config.server)
-        device_details = await self._cloud_connector.get_device_details(self._config.device_id, self._config.server)
+        server = self._cloud_connector.server or self._config.server
+        device_details = await self._cloud_connector.get_device_details(self._config.device_id, server)
 
         if device_details is not None:
+            if self._config.mac and device_details.mac:
+                if format_mac(device_details.mac) != format_mac(self._config.mac):
+                    raise DeviceNotFoundException()
+                # A completed cloud login may have been saved before the old
+                # reauth flow failed to update the config entry.
+                if device_details.token and device_details.token == self._config.token:
+                    self._config.server = device_details.server
+                    try:
+                        previous = ip_address(self._config.host)
+                        current = ip_address(device_details.local_ip)
+                    except ValueError:
+                        pass  # Preserve manually configured hostnames.
+                    else:
+                        if (previous.is_private and current.is_private
+                                and previous.version == current.version
+                                and not (current.is_unspecified or current.is_loopback or current.is_link_local)):
+                            self._config.host = str(current)
             self._server = device_details.server
             _LOGGER.debug("Retrieved device model: %s", device_details.model)
             self._vacuum_connector = self._create_device(device_details)
