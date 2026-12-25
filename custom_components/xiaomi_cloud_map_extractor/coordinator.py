@@ -3,6 +3,7 @@ from datetime import timedelta
 from typing import Self
 
 from aiohttp import ClientConnectionError
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -30,9 +31,10 @@ class XiaomiCloudMapExtractorDataUpdateCoordinator(DataUpdateCoordinator[XiaomiC
             self: Self,
             hass: HomeAssistant,
             connector: XiaomiCloudMapExtractorConnector,
+            entry: ConfigEntry,
     ) -> None:
         self.connector = connector
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=DEFAULT_UPDATE_INTERVAL,
+        super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry, update_interval=DEFAULT_UPDATE_INTERVAL,
                          update_method=self.update_data)
 
     async def update_data(self: Self) -> XiaomiCloudMapExtractorData:

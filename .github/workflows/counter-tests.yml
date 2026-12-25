@@ -19,9 +19,11 @@ jobs:
           from importlib.resources import files
 
           # The reauthentication flow imports the legacy camera schema.
+          # HA's test fixtures also patch the matching Bluetooth provider.
           for manifest in (
               Path('custom_components/xiaomi_cloud_map_extractor/manifest.json'),
               files('homeassistant').joinpath('components/camera/manifest.json'),
+              files('homeassistant').joinpath('components/bluetooth/manifest.json'),
           ):
               print('\n'.join(json.loads(manifest.read_text())['requirements']))
           PY

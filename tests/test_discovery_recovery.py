@@ -4,10 +4,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.xiaomi_cloud_map_extractor import coordinator as updates
 from custom_components.xiaomi_cloud_map_extractor.connector.xiaomi_cloud import connector as cloud
+
+
+@pytest.fixture
+def entry(hass):
+    config = MockConfigEntry(domain=updates.DOMAIN)
+    config.add_to_hass(hass)
+    config.mock_state(hass, ConfigEntryState.SETUP_IN_PROGRESS)
+    return config
 
 
 @pytest.mark.parametrize(
@@ -18,10 +28,10 @@ from custom_components.xiaomi_cloud_map_extractor.connector.xiaomi_cloud import 
         TimeoutError(),
     ],
 )
-async def test_missing_inventory_retries_and_recovers(hass, failure):
+async def test_missing_inventory_retries_and_recovers(hass, entry, failure):
     data = object()
     source = SimpleNamespace(get_data=AsyncMock(side_effect=[failure, data]))
-    coordinator = updates.XiaomiCloudMapExtractorDataUpdateCoordinator(hass, source)
+    coordinator = updates.XiaomiCloudMapExtractorDataUpdateCoordinator(hass, source, entry)
     with pytest.raises(ConfigEntryNotReady):
         await coordinator.async_config_entry_first_refresh()
     assert coordinator.update_interval > updates.DEFAULT_UPDATE_INTERVAL
@@ -34,9 +44,9 @@ async def test_missing_inventory_retries_and_recovers(hass, failure):
     "failure",
     [updates.FailedLoginException(), updates.InvalidDeviceTokenException()],
 )
-async def test_explicit_rejection_still_requires_login(hass, failure):
+async def test_explicit_rejection_still_requires_login(hass, entry, failure):
     source = SimpleNamespace(get_data=AsyncMock(side_effect=failure))
-    coordinator = updates.XiaomiCloudMapExtractorDataUpdateCoordinator(hass, source)
+    coordinator = updates.XiaomiCloudMapExtractorDataUpdateCoordinator(hass, source, entry)
     with pytest.raises(ConfigEntryAuthFailed):
         await coordinator.async_config_entry_first_refresh()
 
