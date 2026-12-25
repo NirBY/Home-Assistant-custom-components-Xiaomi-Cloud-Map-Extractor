@@ -41,7 +41,7 @@ from .const import (
     CONF_ROOM_COLORS
 )
 from .coordinator import XiaomiCloudMapExtractorDataUpdateCoordinator
-from .store import restore_connector_config
+from .store import restore_connector_config, save_connector_config
 from .types import XiaomiCloudMapExtractorConfigEntry, XiaomiCloudMapExtractorRuntimeData
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,6 +59,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: XiaomiCloudMapExtractorC
 
     connector_config = await restore_connector_config(hass, xcme_configuration.mac)
     xcme_connector = XiaomiCloudMapExtractorConnector(session_creator, xcme_configuration, connector_config)
+
+    async def persist_session(config):
+        await save_connector_config(hass, xcme_configuration.mac, config)
+
+    xcme_connector.persist_session = persist_session
     xcme_update_coordinator = XiaomiCloudMapExtractorDataUpdateCoordinator(hass, xcme_connector, entry)
     await xcme_update_coordinator.async_config_entry_first_refresh()
     # Commit a recovered address only after downloading and parsing a map.

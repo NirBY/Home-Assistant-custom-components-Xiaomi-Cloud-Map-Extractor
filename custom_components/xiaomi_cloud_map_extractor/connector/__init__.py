@@ -36,6 +36,7 @@ from .xiaomi_cloud.connector import (
     XiaomiCloudConnector,
     XiaomiCloudDeviceInfo,
     XiaomiCloudConnectorConfig,
+    ServiceTokenExpired,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -83,6 +84,9 @@ class XiaomiCloudMapExtractorConnector:
         self._forced_refresh = False
         self._auto_update = True
         self._last_hash = None
+        self.persist_session = None
+        self._renewal_attempted = False
+        self._pending_session = None
 
     async def get_data(self: Self) -> XiaomiCloudMapExtractorData:
         if self._should_get_map():
@@ -93,6 +97,30 @@ class XiaomiCloudMapExtractorConnector:
         return self._map_cache
 
     async def _update(self: Self) -> None:
+        try:
+            await self._update_once()
+        except ServiceTokenExpired:
+            previous = self._connector_config
+            if (self._renewal_attempted or not previous or not previous.user_id
+                    or not self._config.username or not self._config.password
+                    or not self._config.mac or not self._config.token):
+                raise
+            self._renewal_attempted = True
+            candidate = XiaomiCloudConnector(self._session_creator, server=self._config.server)
+            candidate.device_id = previous.device_id
+            await candidate.login_with_credentials(self._config.username, self._config.password)
+            if not candidate.is_authenticated() or str(candidate.to_config().user_id) != str(previous.user_id):
+                raise FailedLoginException("Cloud account mismatch")
+            self._pending_session = candidate.to_config()
+            self._cloud_connector = candidate
+            self._vacuum_connector = None
+            await self._update_once()
+        if self._pending_session and self._map_cache.map_image is not None and self.persist_session:
+            await self.persist_session(self._pending_session)
+            self._connector_config = self._pending_session
+            self._pending_session = None
+
+    async def _update_once(self: Self) -> None:
         if self._cloud_connector is None:
             if self._connector_config is None:
                 _LOGGER.debug("Creating a new connector...")
@@ -136,6 +164,12 @@ class XiaomiCloudMapExtractorConnector:
         device_details = await self._cloud_connector.get_device_details(self._config.device_id, server)
 
         if device_details is not None:
+            if self._pending_session and (
+                not device_details.mac or format_mac(device_details.mac) != format_mac(self._config.mac)
+                or str(device_details.device_id) != str(self._config.device_id)
+                or device_details.token != self._config.token
+            ):
+                raise InvalidDeviceTokenException()
             if self._config.mac and device_details.mac:
                 if format_mac(device_details.mac) != format_mac(self._config.mac):
                     raise DeviceNotFoundException()

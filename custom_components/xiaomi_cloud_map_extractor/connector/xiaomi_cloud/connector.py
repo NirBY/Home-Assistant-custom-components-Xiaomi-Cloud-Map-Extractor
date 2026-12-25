@@ -120,6 +120,10 @@ class XiaomiCloudSessionData:
             cookie_jar.update_cookies(cookies, URL(domain))
 
 
+class ServiceTokenExpired(FailedLoginException):
+    """Xiaomi explicitly rejected an otherwise unexpired cloud session."""
+
+
 # noinspection PyBroadException
 class XiaomiCloudConnector:
     _username: str | None
@@ -183,7 +187,6 @@ class XiaomiCloudConnector:
             response = await self._session_data.get(url, cookies=cookies)
             _LOGGER.debug("Xiaomi cloud login - step 1 status: %s", response.status)
             response_text = await response.text()
-            _LOGGER.debug("Xiaomi cloud login - step 1 content: %s", response_text)
             response_json = to_json(response_text)
         except Exception:
             raise FailedLoginException()
@@ -215,7 +218,6 @@ class XiaomiCloudConnector:
             response = await self._session_data.post(url, params=params)
             _LOGGER.debug("Xiaomi cloud login - step 2 status: %s", response.status)
             response_text = await response.text()
-            _LOGGER.debug("Xiaomi cloud login - step 2 content: %s", response_text)
             response_json = to_json(response_text)
         except Exception:
             raise InvalidCredentialsException()
@@ -231,11 +233,7 @@ class XiaomiCloudConnector:
                 return location
             else:
                 if (two_factor_url := response_json.get("notificationUrl", None)) is not None:
-                    _LOGGER.warning(
-                        "Additional authentication required. " +
-                        "Open following URL using device that has the same public IP, " +
-                        "as your Home Assistant instance: %s ",
-                        two_factor_url)
+                    _LOGGER.warning("Additional authentication required in the Xiaomi configuration flow")
                     await self._raise_two_factor_exception(two_factor_url)
                 elif (captcha_url := response_json.get("captchaUrl", None)) is not None:
                     self._sign = sign
@@ -247,12 +245,10 @@ class XiaomiCloudConnector:
         raise InvalidCredentialsException()
 
     async def _login_with_credentials_step_3(self: Self, location: str) -> None:
-        _LOGGER.debug("Xiaomi cloud login - step 3 (location: %s)", location)
         try:
             response = await self._session_data.get(location)
             _LOGGER.debug("Xiaomi cloud login - step 3 status: %s", response.status)
-            response_text = await response.text()
-            _LOGGER.debug("Xiaomi cloud login - step 3 content: %s", response_text)
+            await response.read()
         except Exception:
             raise InvalidCredentialsException()
         if response.status == 200 and "serviceToken" in response.cookies:
@@ -700,20 +696,25 @@ class XiaomiCloudConnector:
 
     async def get_devices(self: Self, server: Optional[str] = None) -> list[XiaomiCloudDeviceInfo]:
         if server is not None:
-            # For a configured region preserve explicit login and network
-            # failures, so a rejected session still triggers reauthentication.
             return await self._get_devices_from_server(server)
 
-        async def scan_region(region: str) -> list[XiaomiCloudDeviceInfo]:
+        # During setup, a rejection in one region must not hide devices in another.
+        errors = []
+
+        async def scan(region: str) -> list[XiaomiCloudDeviceInfo]:
             try:
                 return await self._get_devices_from_server(region)
-            except (FailedLoginException, FailedConnectionException, TimeoutError):
-                # A single inaccessible region must not hide other regions
-                # during interactive device selection.
+            except FailedLoginException as err:
+                errors.append(err)
+                return []
+            except (FailedConnectionException, TimeoutError):
                 return []
 
-        device_lists = await asyncio.gather(*(scan_region(region) for region in AVAILABLE_SERVERS))
-        return [device for device_list in device_lists for device in device_list]
+        device_lists = await asyncio.gather(*(scan(region) for region in AVAILABLE_SERVERS))
+        devices = [device for device_list in device_lists for device in device_list]
+        if errors and len(errors) == len(device_lists):
+            raise errors[0]
+        return devices
 
     async def _get_devices_from_server(self: Self, server: str) -> list[XiaomiCloudDeviceInfo]:
         homes = await self._get_homes(server)
@@ -763,12 +764,21 @@ class XiaomiCloudConnector:
             _LOGGER.debug("Request URL: %s", url)
             response = await self._session_data.post(url, headers=headers, cookies=cookies, params=fields)
             response_text = await response.text()
-            _LOGGER.debug("API response: %s", response_text)
+            _LOGGER.debug("API response status: %s", response.status)
         except Exception as e:
             raise FailedConnectionException(e)
         if response.status == 200:
             decoded = decrypt_rc4(self._signed_nonce(fields["_nonce"]), response_text)
             return json.loads(decoded)
+        if response.status == 426:
+            # Unlike successful responses, this error is plain JSON, even
+            # with code 0. An unrelated HTTP Upgrade Required is not a login error.
+            try:
+                error = json.loads(response_text)
+            except json.JSONDecodeError:
+                return None
+            if isinstance(error, dict) and error.get("message") == "SERVICETOKEN_EXPIRED":
+                raise ServiceTokenExpired("Xiaomi cloud service token expired")
         if response.status in [401, 403]:
             raise FailedLoginException()
         else:
