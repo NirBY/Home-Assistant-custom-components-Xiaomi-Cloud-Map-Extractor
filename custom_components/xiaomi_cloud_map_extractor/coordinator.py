@@ -1,6 +1,8 @@
 import logging
+from datetime import timedelta
 from typing import Self
 
+from aiohttp import ClientConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -9,6 +11,7 @@ from .connector import XiaomiCloudMapExtractorConnector
 from .connector.model import XiaomiCloudMapExtractorData
 from .connector.utils.exceptions import (
     XiaomiCloudMapExtractorException,
+    FailedConnectionException,
     FailedLoginException,
     TwoFactorAuthRequiredException,
     InvalidDeviceTokenException,
@@ -34,18 +37,26 @@ class XiaomiCloudMapExtractorDataUpdateCoordinator(DataUpdateCoordinator[XiaomiC
 
     async def update_data(self: Self) -> XiaomiCloudMapExtractorData:
         try:
-            return await self.connector.get_data()
+            result = await self.connector.get_data()
+            self.update_interval = DEFAULT_UPDATE_INTERVAL
+            return result
+        except (FailedConnectionException, ClientConnectionError, TimeoutError, DeviceNotFoundException) as err:
+            # A missing model can result from an empty or incomplete cloud
+            # inventory. Let HA retry setup without invalidating the login.
+            self.update_interval = min((self.update_interval or DEFAULT_UPDATE_INTERVAL) * 2, timedelta(minutes=2))
+            if isinstance(err, DeviceNotFoundException):
+                raise UpdateFailed("Vacuum unavailable in Xiaomi Cloud. Check the device and region. Retrying discovery.") from err
+            cause = err.base_exception if isinstance(err, FailedConnectionException) else err
+            raise UpdateFailed(f"Map connection interrupted ({type(cause).__name__})") from err
         except (
                 FailedLoginException,
                 InvalidCredentialsException,
                 InvalidDeviceTokenException,
                 TwoFactorAuthRequiredException,
                 CaptchaRequiredException,
-                DeviceNotFoundException,
         ) as err:
-            _LOGGER.error(err)
-            _LOGGER.debug("Triggering reauth flow...")
-            raise ConfigEntryAuthFailed(err) from err
+            # Challenges can contain account URLs and headers.
+            raise ConfigEntryAuthFailed(f"Xiaomi authentication required ({type(err).__name__})") from err
         except XiaomiCloudMapExtractorException as err:
             _LOGGER.error(err)
             raise UpdateFailed(err) from err

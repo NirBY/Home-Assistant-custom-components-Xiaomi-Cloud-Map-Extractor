@@ -89,7 +89,6 @@ class XiaomiCloudSessionData:
     expiration: datetime.datetime | None = None
 
     def is_authenticated(self) -> bool:
-        _LOGGER.debug("Authentication check: " + self.__repr__())
         return self.serviceToken is not None and self.expiration > datetime.datetime.now() + datetime.timedelta(days=1)
 
     async def get(self: Self, url: StrOrURL, **kwargs: Unpack[_RequestOptions]):
@@ -646,8 +645,10 @@ class XiaomiCloudConnector:
         homes = []
         try:
             homes_response = await self.execute_api_call_encrypted(url, params)
+        except (FailedLoginException, FailedConnectionException, TimeoutError):
+            raise
         except Exception as e:
-            _LOGGER.debug("Error when retrieving homes from server %s: %s", server, e)
+            _LOGGER.debug("Error retrieving homes from server %s: %s", server, type(e).__name__)
             homes_response = None
         if homes_response is None:
             return homes
@@ -698,9 +699,20 @@ class XiaomiCloudConnector:
         ]
 
     async def get_devices(self: Self, server: Optional[str] = None) -> list[XiaomiCloudDeviceInfo]:
-        countries_to_check = AVAILABLE_SERVERS if server is None else [server]
-        device_coro_list = [self._get_devices_from_server(server) for server in countries_to_check]
-        device_lists = await asyncio.gather(*device_coro_list)
+        if server is not None:
+            # For a configured region preserve explicit login and network
+            # failures, so a rejected session still triggers reauthentication.
+            return await self._get_devices_from_server(server)
+
+        async def scan_region(region: str) -> list[XiaomiCloudDeviceInfo]:
+            try:
+                return await self._get_devices_from_server(region)
+            except (FailedLoginException, FailedConnectionException, TimeoutError):
+                # A single inaccessible region must not hide other regions
+                # during interactive device selection.
+                return []
+
+        device_lists = await asyncio.gather(*(scan_region(region) for region in AVAILABLE_SERVERS))
         return [device for device_list in device_lists for device in device_list]
 
     async def _get_devices_from_server(self: Self, server: str) -> list[XiaomiCloudDeviceInfo]:

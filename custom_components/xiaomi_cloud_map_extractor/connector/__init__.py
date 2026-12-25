@@ -159,7 +159,6 @@ class XiaomiCloudMapExtractorConnector:
             _LOGGER.debug("Created device, used api: %s", self._used_api)
             self._status = XiaomiCloudMapExtractorConnectorStatus.OK
         else:
-            _LOGGER.error("Failed to retrieve model")
             raise DeviceNotFoundException()
 
     def _should_get_map(self: Self) -> bool:
