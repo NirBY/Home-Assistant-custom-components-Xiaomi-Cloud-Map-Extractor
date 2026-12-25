@@ -13,7 +13,18 @@ jobs:
       - run: pip install pytest-homeassistant-custom-component==0.13.375
       - name: Install integration dependencies
         run: |
-          python -c "import json; from pathlib import Path; print('\n'.join(json.loads(Path('custom_components/xiaomi_cloud_map_extractor/manifest.json').read_text())['requirements']))" > /tmp/integration-requirements.txt
+          python - <<'PY' > /tmp/integration-requirements.txt
+          import json
+          from pathlib import Path
+          from importlib.resources import files
+
+          # The reauthentication flow imports the legacy camera schema.
+          for manifest in (
+              Path('custom_components/xiaomi_cloud_map_extractor/manifest.json'),
+              files('homeassistant').joinpath('components/camera/manifest.json'),
+          ):
+              print('\n'.join(json.loads(manifest.read_text())['requirements']))
+          PY
           pip install -r /tmp/integration-requirements.txt
       - run: python -m compileall -q custom_components/xiaomi_cloud_map_extractor
       - run: pytest tests -v
